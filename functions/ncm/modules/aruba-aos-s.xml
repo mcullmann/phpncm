@@ -26,7 +26,7 @@
   <ssh>
     <!-- "SW01# ", "SW01(config)# ", "SW01(vlan-10)# " -->
     <prompt pattern="/^[^\s#>()]+(\([^)]*\))?[#>] ?$/m"/>
-    <pager pattern="/-- MORE --/" answer=" "/>
+    <pager pattern="/-- MORE --[^\n]*/" answer=" "/>
     <login pattern="/Press any key to continue/" answer="\n"/>
     <error pattern="/^\s*(Invalid|Ambiguous|Incomplete) input/m"/>
     <error pattern="/^\s*(Error|Unable to|Value .* is not)/m"/>
@@ -144,6 +144,12 @@
     <rest>
       <request method="DELETE" path="/snmp-server/communities/{community}"/>
     </rest>
+  </service>
+
+  <service id="config.show">
+    <ssh>
+      <cmd timeout="60">show running-config</cmd>
+    </ssh>
   </service>
 
   <service id="config.backup">

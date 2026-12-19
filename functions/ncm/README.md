@@ -5,8 +5,9 @@ The user picks a **service** (e.g. `vlan.add`) and fills in typed parameters onc
 per-device **modules** translate this into the commands or REST calls of each
 device family and firmware.
 
-Status: work in progress. Engine and modules (AOS-S, AOS-CX) are done and tested
-without hardware; transport (SSH/REST) and the phpIPAM UI follow.
+Status: work in progress. Engine, modules (AOS-S, AOS-CX) and the SSH/REST transport
+are done and tested without hardware (scripted devices and a local SSH test server);
+the phpIPAM integration and UI follow. Nothing is confirmed on real switches yet.
 
 ## Layout
 
@@ -16,6 +17,7 @@ without hardware; transport (SSH/REST) and the phpIPAM UI follow.
 | `modules/*.xml` | Device modules (schema 2) |
 | `schema/` | XSD for catalog and modules |
 | `src/` | Engine (namespace `PhpIpam\Ncm`), no phpIPAM dependency |
+| `src/Transport/` | SSH (phpseclib 3) and REST sessions, debug transcript |
 | `bin/ncm` | Command line tool |
 | `tests/` | PHPUnit tests, including all module fixtures |
 
@@ -37,6 +39,19 @@ input ──► InputValidator ──► variant (conditions) ──► maps ─
 5. The result is a **Plan**: the full session (pager off, configuration mode, service commands,
    leave configuration mode, save, logout) or the REST requests with login and logout.
    The plan is the preview the user confirms, and what the fixtures check.
+
+## Transport and debug log
+
+`Transport\Runner` runs a plan on a device. The CLI session is vendor independent: prompt,
+pager, login questions and error strings come from the module. The first rejected command
+stops the run; the configuration is then not saved, but the session still leaves
+configuration mode and logs out. REST sessions always log out, even after an error.
+
+Every run writes a **transcript**: what was rendered, what was sent (byte exact) and what was
+received, with passwords and session cookies replaced by `******`. Comparing *rendered*,
+*sent* and *received* shows whether a problem is in the module (the command itself) or in the
+transport (the command arrives differently, a prompt or question is not recognised). This is
+why problems can be analysed without access to the hardware.
 
 ## Writing a module
 
@@ -66,9 +81,18 @@ php functions/ncm/bin/ncm test
 php functions/ncm/bin/ncm render aruba-aos-s vlan.add --firmware=KB.16.10.0010 vlan_id=10 name=Office
 php functions/ncm/bin/ncm render aruba-aos-cx vlan.add --firmware=FL.10.13.1000 --protocol=rest vlan_id=10
 php functions/ncm/bin/ncm identify 1.3.6.1.4.1.47196.4.1.1.1.302 "Aruba JL658A 6300M ... FL.10.13.1000"
+
+# on a real device: shows the preview, asks for confirmation and the password, writes the debug log
+php functions/ncm/bin/ncm run 192.0.2.10 aruba-aos-s vlan.add --user=manager --firmware=KB.16.10.0010 vlan_id=999 name=NCM-Test
+php functions/ncm/bin/ncm run 192.0.2.10 aruba-aos-s config.show --user=manager
 ```
 
+`--protocol=rest` uses the REST API, `--insecure` skips the TLS certificate check
+(self-signed switch certificates), `--log=file` sets the debug log file.
+
 ## Tests
+
+Debian/Ubuntu packages: `php-cli php-xml php-mbstring php-curl php-gmp php-gd php-zip php-mysql composer`.
 
 ```
 composer install

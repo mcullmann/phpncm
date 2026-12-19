@@ -43,6 +43,9 @@
     <param name="community" type="name" maxlength="32" required="true" label="Community"/>
   </service>
 
+  <service id="config.show" label="Show running configuration" kind="exec"
+           description="Returns the running configuration as text, e.g. to store it in phpIPAM"/>
+
   <service id="config.backup" label="Back up running configuration" kind="exec">
     <param name="protocol" type="enum" values="tftp,sftp" default="tftp" required="true" label="Protocol"/>
     <param name="server" type="host" required="true" label="Server"/>

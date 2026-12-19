@@ -11,6 +11,12 @@
  *              [--protocol=ssh|rest] [name=value ...]
  *                                      print what would be sent to the device
  *   ncm identify <sysObjectID> <sysDescr>
+ *   ncm run <host> <module> <service> --user=X [--firmware=X] [--protocol=ssh|rest]
+ *           [--port=N] [--insecure] [--log=file] [--yes] [name=value ...]
+ *                                      run on a real device: shows the preview, asks
+ *                                      for the password (or NCM_PASSWORD) and for
+ *                                      confirmation, prints the result and writes the
+ *                                      debug log (passwords redacted)
  *
  * Option: --modules=<dir> adds a directory with local modules.
  */
@@ -21,6 +27,8 @@ use PhpIpam\Ncm\DeviceContext;
 use PhpIpam\Ncm\Engine;
 use PhpIpam\Ncm\Fixture\FixtureRunner;
 use PhpIpam\Ncm\NcmException;
+use PhpIpam\Ncm\Transport\Credentials;
+use PhpIpam\Ncm\Transport\Runner;
 
 if (PHP_SAPI !== 'cli') {
     exit(1);
@@ -36,6 +44,8 @@ $positional = [];
 foreach ($args as $a) {
     if (preg_match('/^--([a-z]+)=(.*)$/s', $a, $m)) {
         $opts[$m[1]][] = $m[2];
+    } elseif (preg_match('/^--([a-z]+)$/', $a, $m)) {
+        $opts[$m[1]][] = '1';
     } elseif (preg_match('/^([a-z][a-z0-9_]*)=(.*)$/s', $a, $m)) {
         $params[$m[1]] = $m[2];
     } else {
@@ -114,6 +124,54 @@ switch ($command) {
         }
         printf("module=%s firmware=%s model=%s features=%s\n", $device->moduleId, $device->firmware ?? '-', $device->model ?? '-', implode(',', $device->features) ?: '-');
         exit(0);
+
+    case 'run':
+        if (count($positional) < 3 || ! isset($opts['user'])) {
+            fwrite(STDERR, "Usage: ncm run <host> <module> <service> --user=X [--firmware=X] [--protocol=ssh|rest] [name=value ...]\n");
+            exit(2);
+        }
+        [$host, $moduleId, $serviceId] = $positional;
+        $device = new DeviceContext($moduleId, $opts['firmware'][0] ?? null, $opts['model'][0] ?? null, $opts['feature'] ?? []);
+        try {
+            $plan = $engine->plan($device, $serviceId, $params, $opts['protocol'][0] ?? 'ssh');
+        } catch (NcmException $e) {
+            fwrite(STDERR, $e->getMessage().PHP_EOL);
+            exit(1);
+        }
+        echo "Will send to $host:\n\n".$plan->toText()."\n\n";
+        if (! isset($opts['yes'])) {
+            echo 'Continue? [y/N] ';
+            if (strtolower(trim((string) fgets(STDIN))) !== 'y') {
+                exit(1);
+            }
+        }
+        $password = getenv('NCM_PASSWORD');
+        if ($password === false) {
+            echo 'Password: ';
+            shell_exec('stty -echo 2>/dev/null');
+            $password = rtrim((string) fgets(STDIN), "\r\n");
+            shell_exec('stty echo 2>/dev/null');
+            echo "\n";
+        }
+        $credentials = new Credentials(
+            host: $host,
+            username: $opts['user'][0],
+            password: $password,
+            port: isset($opts['port']) ? (int) $opts['port'][0] : null,
+            verifyTls: ! isset($opts['insecure']),
+        );
+        $result = (new Runner)->run($plan, $credentials);
+        foreach ($result->steps as $step) {
+            printf("%s [%s] %s%s\n", $step->ok ? 'ok  ' : 'FAIL', $step->phase, $step->step, $step->error ? '  -> '.$step->error : '');
+        }
+        if ($result->ok && $result->serviceOutput() !== '') {
+            echo "\n--- output ---\n".$result->serviceOutput()."\n--------------\n";
+        }
+        echo $result->ok ? "\nDone".($result->saved ? ', configuration saved' : '').".\n" : "\nFailed: {$result->error}\n";
+        $log = $opts['log'][0] ?? sprintf('ncm-%s-%s.log', preg_replace('/[^A-Za-z0-9.\-]/', '_', $host), date('Ymd-His'));
+        file_put_contents($log, $result->transcript->toText());
+        echo "Debug log: $log\n";
+        exit($result->ok ? 0 : 1);
 
     default:
         $doc = (string) file_get_contents(__FILE__);
