@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Types shared by the catalog and module schemas (chameleon include). -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified">
+
+  <xs:simpleType name="serviceId">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="paramName">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[a-z][a-z0-9_]*"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="paramTypeName">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="int"/>
+      <xs:enumeration value="bool"/>
+      <xs:enumeration value="ipv4"/>
+      <xs:enumeration value="ipv6"/>
+      <xs:enumeration value="ip"/>
+      <xs:enumeration value="hostname"/>
+      <xs:enumeration value="host"/>
+      <xs:enumeration value="name"/>
+      <xs:enumeration value="text"/>
+      <xs:enumeration value="filename"/>
+      <xs:enumeration value="enum"/>
+      <xs:enumeration value="list"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:complexType name="paramType">
+    <xs:attribute name="name" type="paramName" use="required"/>
+    <xs:attribute name="type" type="paramTypeName" use="required"/>
+    <xs:attribute name="required" type="xs:boolean" default="false"/>
+    <xs:attribute name="label" type="xs:string"/>
+    <xs:attribute name="description" type="xs:string"/>
+    <xs:attribute name="min" type="xs:integer"/>
+    <xs:attribute name="max" type="xs:integer"/>
+    <xs:attribute name="maxlength" type="xs:positiveInteger"/>
+    <xs:attribute name="values" type="xs:string"/>
+    <xs:attribute name="of" type="paramTypeName"/>
+    <xs:attribute name="maxitems" type="xs:positiveInteger"/>
+    <xs:attribute name="default" type="xs:string"/>
+  </xs:complexType>
+</xs:schema>

@@ -1,0 +1,123 @@
+#!/usr/bin/env php
+<?php
+
+/**
+ * phpIPAM NCM command line tool. Works without database, network or devices.
+ *
+ *   ncm validate                        load catalog and all modules, report errors
+ *   ncm test [module]                   run the fixtures inside the modules
+ *   ncm services                        list catalog services and their parameters
+ *   ncm render <module> <service> [--firmware=X] [--model=X] [--feature=X]
+ *              [--protocol=ssh|rest] [name=value ...]
+ *                                      print what would be sent to the device
+ *   ncm identify <sysObjectID> <sysDescr>
+ *
+ * Option: --modules=<dir> adds a directory with local modules.
+ */
+
+declare(strict_types=1);
+
+use PhpIpam\Ncm\DeviceContext;
+use PhpIpam\Ncm\Engine;
+use PhpIpam\Ncm\Fixture\FixtureRunner;
+use PhpIpam\Ncm\NcmException;
+
+if (PHP_SAPI !== 'cli') {
+    exit(1);
+}
+
+$autoload = getenv('NCM_AUTOLOAD') ?: dirname(__DIR__, 3).'/vendor/autoload.php';
+require $autoload;
+
+$args = array_slice($argv, 1);
+$opts = [];
+$params = [];
+$positional = [];
+foreach ($args as $a) {
+    if (preg_match('/^--([a-z]+)=(.*)$/s', $a, $m)) {
+        $opts[$m[1]][] = $m[2];
+    } elseif (preg_match('/^([a-z][a-z0-9_]*)=(.*)$/s', $a, $m)) {
+        $params[$m[1]] = $m[2];
+    } else {
+        $positional[] = $a;
+    }
+}
+$command = array_shift($positional) ?? 'help';
+
+try {
+    $engine = Engine::create($opts['modules'] ?? []);
+} catch (NcmException $e) {
+    fwrite(STDERR, 'Catalog error: '.$e->getMessage().PHP_EOL);
+    exit(2);
+}
+
+$errors = $engine->modules->errors();
+
+switch ($command) {
+    case 'validate':
+        foreach ($engine->modules->all() as $m) {
+            printf("ok    %-16s %s (%s; %d services, %d tests)\n", $m->id, $m->name, implode('+', $m->protocols()), count($m->services), count($m->tests));
+        }
+        foreach ($errors as $file => $error) {
+            printf("ERROR %s\n      %s\n", $file, $error);
+        }
+        exit($errors === [] ? 0 : 1);
+
+    case 'test':
+        $failed = 0;
+        foreach ((new FixtureRunner($engine))->run($positional[0] ?? null) as $r) {
+            printf("%s %s / %s\n", $r['ok'] ? 'ok  ' : 'FAIL', $r['module'], $r['test']);
+            if (! $r['ok']) {
+                $failed++;
+                echo '     '.str_replace("\n", "\n     ", $r['message']).PHP_EOL;
+            }
+        }
+        foreach ($errors as $file => $error) {
+            $failed++;
+            printf("ERROR %s: %s\n", $file, $error);
+        }
+        exit($failed === 0 ? 0 : 1);
+
+    case 'services':
+        foreach ($engine->catalog->all() as $s) {
+            printf("%-24s %s (%s)\n", $s->id, $s->label, $s->kind);
+            foreach ($s->parameters as $p) {
+                printf("    %-12s %-9s%s\n", $p->name, $p->type, $p->required ? ' required' : '');
+            }
+        }
+        exit(0);
+
+    case 'render':
+        if (count($positional) < 2) {
+            fwrite(STDERR, "Usage: ncm render <module> <service> [--firmware=X] [--protocol=ssh|rest] [name=value ...]\n");
+            exit(2);
+        }
+        $device = new DeviceContext(
+            moduleId: $positional[0],
+            firmware: $opts['firmware'][0] ?? null,
+            model: $opts['model'][0] ?? null,
+            features: $opts['feature'] ?? [],
+        );
+        try {
+            echo $engine->plan($device, $positional[1], $params, $opts['protocol'][0] ?? 'ssh')->toText().PHP_EOL;
+            exit(0);
+        } catch (NcmException $e) {
+            fwrite(STDERR, $e->getMessage().PHP_EOL);
+            exit(1);
+        }
+
+    case 'identify':
+        $device = $engine->modules->identify($positional[0] ?? '', $positional[1] ?? '');
+        if ($device === null) {
+            echo "no module matches\n";
+            exit(1);
+        }
+        printf("module=%s firmware=%s model=%s features=%s\n", $device->moduleId, $device->firmware ?? '-', $device->model ?? '-', implode(',', $device->features) ?: '-');
+        exit(0);
+
+    default:
+        $doc = (string) file_get_contents(__FILE__);
+        preg_match('#/\*\*(.*?)\*/#s', $doc, $m);
+        echo preg_replace('/^ \* ?/m', '', trim($m[1])).PHP_EOL;
+        exit($command === 'help' ? 0 : 2);
+}

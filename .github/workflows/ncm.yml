@@ -1,0 +1,28 @@
+name: NCM
+
+on:
+  push:
+    paths: ["functions/ncm/**", "composer.*", ".github/workflows/ncm.yml"]
+  pull_request:
+    paths: ["functions/ncm/**", "composer.*", ".github/workflows/ncm.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: dom, libxml, mbstring, gmp, gd, gettext, sockets, pdo_mysql
+          coverage: none
+      - run: composer install --no-interaction --no-progress
+      - name: Lint
+        run: find functions/ncm -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Validate modules
+        run: php functions/ncm/bin/ncm validate
+      - name: Unit tests and module fixtures
+        run: vendor/bin/phpunit -c functions/ncm/phpunit.xml.dist

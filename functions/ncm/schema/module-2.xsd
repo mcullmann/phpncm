@@ -1,0 +1,284 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  phpIPAM NCM device module, schema version 2.
+  One module describes one device family (e.g. HPE Aruba AOS-S): how to identify it,
+  how a CLI or REST session works, and how each catalog service is implemented.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns="urn:phpipam:ncm:module:2"
+           targetNamespace="urn:phpipam:ncm:module:2"
+           elementFormDefault="qualified">
+
+  <xs:include schemaLocation="common.xsd"/>
+
+  <!-- condition expression, see ConditionEvaluator -->
+  <xs:simpleType name="condition">
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="regex">
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <!-- one CLI line; text is a command template; expect/answer handle an interactive question -->
+  <xs:complexType name="cmdType">
+    <xs:simpleContent>
+      <xs:extension base="xs:string">
+        <xs:attribute name="expect" type="regex"/>
+        <xs:attribute name="answer" type="xs:string"/>
+        <xs:attribute name="timeout" type="xs:positiveInteger"/>
+      </xs:extension>
+    </xs:simpleContent>
+  </xs:complexType>
+
+  <xs:complexType name="cmdList">
+    <xs:sequence>
+      <xs:element name="cmd" type="cmdType" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="expectType">
+    <xs:attribute name="pattern" type="regex" use="required"/>
+    <xs:attribute name="answer" type="xs:string" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="patternType">
+    <xs:attribute name="pattern" type="regex" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="mapType">
+    <xs:attribute name="param" type="paramName" use="required"/>
+    <xs:attribute name="from" type="xs:string" use="required"/>
+    <xs:attribute name="to" type="xs:string" use="required"/>
+  </xs:complexType>
+
+  <xs:simpleType name="httpMethod">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="GET"/>
+      <xs:enumeration value="POST"/>
+      <xs:enumeration value="PUT"/>
+      <xs:enumeration value="PATCH"/>
+      <xs:enumeration value="DELETE"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:complexType name="requestType">
+    <xs:sequence>
+      <!-- JSON template, see JsonTemplate -->
+      <xs:element name="body" type="xs:string" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="method" type="httpMethod" use="required"/>
+    <xs:attribute name="path" type="xs:string" use="required"/>
+    <xs:attribute name="encoding" default="json">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="json"/>
+          <xs:enumeration value="form"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+  </xs:complexType>
+
+  <xs:element name="module">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="meta">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="vendor" type="xs:string"/>
+              <xs:element name="platform" type="xs:string"/>
+              <xs:element name="description" type="xs:string" minOccurs="0"/>
+              <xs:element name="author" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
+              <!-- firmware versions this module was tested against on real hardware -->
+              <xs:element name="tested" minOccurs="0" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:simpleContent>
+                    <xs:extension base="xs:string">
+                      <xs:attribute name="model" type="xs:string"/>
+                      <xs:attribute name="firmware" type="xs:string"/>
+                      <xs:attribute name="protocol" type="xs:string"/>
+                    </xs:extension>
+                  </xs:simpleContent>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+
+        <xs:element name="identify">
+          <xs:complexType>
+            <xs:sequence>
+              <!-- value of sysObjectID; ending in "." = prefix match -->
+              <xs:element name="sysobjectid" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:attribute name="value" use="required">
+                    <xs:simpleType>
+                      <xs:restriction base="xs:string">
+                        <xs:pattern value="[0-9]+(\.[0-9]+)*\.?"/>
+                      </xs:restriction>
+                    </xs:simpleType>
+                  </xs:attribute>
+                </xs:complexType>
+              </xs:element>
+              <!-- optional extra check on sysDescr, all must match -->
+              <xs:element name="sysdescr" type="patternType" minOccurs="0" maxOccurs="unbounded"/>
+              <!-- first capture group of the pattern on sysDescr gives firmware / model -->
+              <xs:element name="firmware" type="patternType" minOccurs="0"/>
+              <xs:element name="model" type="patternType" minOccurs="0"/>
+              <!-- device flag set when the pattern matches sysDescr -->
+              <xs:element name="feature" minOccurs="0" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:attribute name="name" type="paramName" use="required"/>
+                  <xs:attribute name="pattern" type="regex" use="required"/>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+
+        <xs:element name="ssh" minOccurs="0">
+          <xs:complexType>
+            <xs:sequence>
+              <!-- end of output: the prompt line in any mode -->
+              <xs:element name="prompt" type="patternType"/>
+              <xs:element name="pager" type="expectType" minOccurs="0"/>
+              <!-- answers during login, e.g. "Press any key to continue" -->
+              <xs:element name="login" type="expectType" minOccurs="0" maxOccurs="unbounded"/>
+              <!-- output that marks a rejected command -->
+              <xs:element name="error" type="patternType" maxOccurs="unbounded"/>
+              <xs:element name="session-start" type="cmdList" minOccurs="0"/>
+              <xs:element name="config-enter" type="cmdList" minOccurs="0"/>
+              <xs:element name="config-exit" type="cmdList" minOccurs="0"/>
+              <xs:element name="save" type="cmdList" minOccurs="0"/>
+              <xs:element name="logout" type="cmdList" minOccurs="0"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+
+        <xs:element name="rest" minOccurs="0">
+          <xs:complexType>
+            <xs:sequence>
+              <!-- value for {api} in base, first matching wins -->
+              <xs:element name="api" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:simpleContent>
+                    <xs:extension base="xs:string">
+                      <xs:attribute name="when" type="condition"/>
+                    </xs:extension>
+                  </xs:simpleContent>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="base" type="xs:string"/>
+              <xs:element name="auth">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="login" type="requestType" minOccurs="0"/>
+                    <xs:element name="logout" type="requestType" minOccurs="0"/>
+                  </xs:sequence>
+                  <xs:attribute name="type" use="required">
+                    <xs:simpleType>
+                      <xs:restriction base="xs:string">
+                        <xs:enumeration value="cookie"/>
+                        <xs:enumeration value="basic"/>
+                      </xs:restriction>
+                    </xs:simpleType>
+                  </xs:attribute>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+
+        <xs:element name="service" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:sequence>
+              <!-- device specific extra parameters, in addition to the catalog -->
+              <xs:element name="param" type="paramType" minOccurs="0" maxOccurs="unbounded"/>
+              <xs:element name="ssh" minOccurs="0" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="map" type="mapType" minOccurs="0" maxOccurs="unbounded"/>
+                    <xs:element name="cmd" type="cmdType" maxOccurs="unbounded"/>
+                  </xs:sequence>
+                  <xs:attribute name="when" type="condition"/>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="rest" minOccurs="0" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="map" type="mapType" minOccurs="0" maxOccurs="unbounded"/>
+                    <xs:element name="request" type="requestType" maxOccurs="unbounded"/>
+                  </xs:sequence>
+                  <xs:attribute name="when" type="condition"/>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+            <xs:attribute name="id" type="serviceId" use="required"/>
+          </xs:complexType>
+        </xs:element>
+
+        <!-- fixtures: input and the exact service commands it must render to -->
+        <xs:element name="test" minOccurs="0" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="input" minOccurs="0" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:simpleContent>
+                    <xs:extension base="xs:string">
+                      <xs:attribute name="name" type="paramName" use="required"/>
+                    </xs:extension>
+                  </xs:simpleContent>
+                </xs:complexType>
+              </xs:element>
+              <xs:choice>
+                <xs:element name="expect" type="xs:string" maxOccurs="unbounded"/>
+                <xs:element name="expect-request" maxOccurs="unbounded">
+                  <xs:complexType>
+                    <xs:simpleContent>
+                      <xs:extension base="xs:string">
+                        <xs:attribute name="method" type="httpMethod" use="required"/>
+                        <xs:attribute name="path" type="xs:string" use="required"/>
+                      </xs:extension>
+                    </xs:simpleContent>
+                  </xs:complexType>
+                </xs:element>
+                <!-- the input must be rejected / the service is not available -->
+                <xs:element name="expect-error" type="xs:string"/>
+              </xs:choice>
+            </xs:sequence>
+            <xs:attribute name="name" type="xs:string" use="required"/>
+            <xs:attribute name="service" type="serviceId" use="required"/>
+            <xs:attribute name="protocol" use="required">
+              <xs:simpleType>
+                <xs:restriction base="xs:string">
+                  <xs:enumeration value="ssh"/>
+                  <xs:enumeration value="rest"/>
+                </xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+            <xs:attribute name="firmware" type="xs:string"/>
+            <xs:attribute name="model" type="xs:string"/>
+            <xs:attribute name="features" type="xs:string"/>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="schema" type="xs:positiveInteger" use="required" fixed="2"/>
+      <xs:attribute name="id" use="required">
+        <xs:simpleType>
+          <xs:restriction base="xs:string">
+            <xs:pattern value="[a-z0-9][a-z0-9\-]*"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:attribute>
+      <xs:attribute name="name" type="xs:string" use="required"/>
+    </xs:complexType>
+    <xs:unique name="uniqueServiceImpl">
+      <xs:selector xpath="*"/>
+      <xs:field xpath="@id"/>
+    </xs:unique>
+  </xs:element>
+</xs:schema>

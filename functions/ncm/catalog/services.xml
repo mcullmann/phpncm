@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  phpIPAM NCM service catalog.
+  Defines every service once, with vendor independent, typed parameters.
+  The configuration form and the input validation are built from this file.
+  Modules only map these parameters to their own syntax.
+-->
+<catalog xmlns="urn:phpipam:ncm:catalog:1" schema="1">
+
+  <service id="dns.add" label="Add DNS server">
+    <param name="ip" type="ip" required="true" label="DNS server"/>
+    <param name="vrf" type="name" maxlength="32" label="VRF" description="Only used by devices that support VRFs"/>
+  </service>
+  <service id="dns.delete" label="Remove DNS server">
+    <param name="ip" type="ip" required="true" label="DNS server"/>
+    <param name="vrf" type="name" maxlength="32" label="VRF" description="Only used by devices that support VRFs"/>
+  </service>
+
+  <service id="ntp.add" label="Add NTP server">
+    <param name="ip" type="ip" required="true" label="NTP server"/>
+    <param name="minpoll" type="int" min="4" max="17" label="Min poll (2^n s)"/>
+    <param name="maxpoll" type="int" min="4" max="17" label="Max poll (2^n s)"/>
+    <param name="iburst" type="bool" label="iburst"/>
+    <param name="burst" type="bool" label="burst"/>
+  </service>
+  <service id="ntp.delete" label="Remove NTP server">
+    <param name="ip" type="ip" required="true" label="NTP server"/>
+  </service>
+
+  <service id="vlan.add" label="Add VLAN">
+    <param name="vlan_id" type="int" min="1" max="4094" required="true" label="VLAN ID"/>
+    <param name="name" type="text" maxlength="32" label="VLAN name"/>
+  </service>
+  <service id="vlan.delete" label="Remove VLAN">
+    <param name="vlan_id" type="int" min="1" max="4094" required="true" label="VLAN ID"/>
+  </service>
+
+  <service id="snmp_community.add" label="Add SNMPv2c community">
+    <param name="community" type="name" maxlength="32" required="true" label="Community"/>
+    <param name="access" type="enum" values="ro,rw" default="ro" required="true" label="Access"/>
+  </service>
+  <service id="snmp_community.delete" label="Remove SNMPv2c community">
+    <param name="community" type="name" maxlength="32" required="true" label="Community"/>
+  </service>
+
+  <service id="config.backup" label="Back up running configuration" kind="exec">
+    <param name="protocol" type="enum" values="tftp,sftp" default="tftp" required="true" label="Protocol"/>
+    <param name="server" type="host" required="true" label="Server"/>
+    <param name="filename" type="filename" maxlength="128" required="true" label="File name"/>
+    <param name="vrf" type="name" maxlength="32" label="VRF" description="Only used by devices that support VRFs"/>
+  </service>
+
+</catalog>

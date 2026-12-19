@@ -53,6 +53,7 @@
     "firehed/webauthn": "^0.9.1",
     "onelogin/php-saml": "^4.3",
     "phpmailer/phpmailer": "^7.0",
+    "phpseclib/phpseclib": "^3.0",
     "pragmarx/google2fa": "^9.1"
   },
   "config": {
@@ -68,11 +69,21 @@
     "driftingly/rector-laravel": "^2.3",
     "laravel/pint": "^1.29",
     "phpcompatibility/php-compatibility": "^10.0.0@dev",
-    "phpstan/phpstan": "^2.1"
+    "phpstan/phpstan": "^2.1",
+    "phpunit/phpunit": "^12"
   },
   "autoload-dev": {
-        "psr-4": {
-            "Rector\\Custom\\": "functions/rector"
-        }
+    "psr-4": {
+      "Rector\\Custom\\": "functions/rector",
+      "PhpIpam\\Ncm\\Tests\\": "functions/ncm/tests/"
     }
+  },
+  "autoload": {
+    "psr-4": {
+      "PhpIpam\\Ncm\\": "functions/ncm/src/"
+    }
+  },
+  "scripts": {
+    "test-ncm": "phpunit -c functions/ncm/phpunit.xml.dist"
+  }
 }

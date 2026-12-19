@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  HPE Aruba AOS-CX, e.g. CX 6000, 6100, 6200, 6300, 6400, 8xxx.
+  New in the rewrite (the thesis PoC had no AOS-CX services). Written from the
+  AOS-CX 10.x command and REST references; nothing here is tested on hardware yet.
+-->
+<module xmlns="urn:phpipam:ncm:module:2" schema="2" id="aruba-aos-cx" name="HPE Aruba AOS-CX">
+  <meta>
+    <vendor>HPE Aruba Networking</vendor>
+    <platform>AOS-CX</platform>
+    <description>AOS-CX 10.x. Firmware prefixes e.g. PL (6000/6100), ML (6200), FL (6300/6400), GL (8xxx).</description>
+    <author>phpNCM contributors</author>
+  </meta>
+
+  <identify>
+    <!-- Aruba enterprise branch for AOS-CX switches -->
+    <sysobjectid value="1.3.6.1.4.1.47196.4.1.1.1."/>
+    <!-- "Aruba JL658A 6300M 24SFP+ 4SFP56 Swch FL.10.13.1000" -->
+    <firmware pattern="/\b([A-Z]{2}\.\d{2}\.\d{2}\.\d{4})\b/"/>
+    <model pattern="/\b([A-Z]{1,2}\d{3,4}[A-Z])\b/"/>
+    <feature name="poe" pattern="/PoE|\bCL\b|\bClass ?4\b/i"/>
+  </identify>
+
+  <ssh>
+    <!-- "sw01# ", "sw01(config)# ", "sw01(config-vlan-10)# " -->
+    <prompt pattern="/^[^\s#>()]+(\([^)]*\))?[#>] ?$/m"/>
+    <pager pattern="/-- MORE --/" answer=" "/>
+    <error pattern="/^\s*(Invalid input|Command incomplete|Ambiguous command|Unknown command)/m"/>
+    <error pattern="/^\s*(%|Error)/m"/>
+    <session-start>
+      <cmd>no page</cmd>
+    </session-start>
+    <config-enter>
+      <cmd>configure terminal</cmd>
+    </config-enter>
+    <config-exit>
+      <cmd>end</cmd>
+    </config-exit>
+    <save>
+      <cmd>write memory</cmd>
+    </save>
+    <logout>
+      <cmd>exit</cmd>
+    </logout>
+  </ssh>
+
+  <rest>
+    <!-- check the versions your firmware offers: GET https://<switch>/rest -->
+    <api when="version >= 10.09">v10.09</api>
+    <api when="version >= 10.04">v10.04</api>
+    <base>/rest/{api}</base>
+    <auth type="cookie">
+      <login method="POST" path="/login" encoding="form">
+        <body>{"username": "{username}", "password": "{password}"}</body>
+      </login>
+      <!-- sessions are limited per user: always log out -->
+      <logout method="POST" path="/logout"/>
+    </auth>
+  </rest>
+
+  <service id="dns.add">
+    <ssh>
+      <cmd>ip dns server-address {ip}[ vrf {vrf}]</cmd>
+    </ssh>
+  </service>
+
+  <service id="dns.delete">
+    <ssh>
+      <cmd>no ip dns server-address {ip}[ vrf {vrf}]</cmd>
+    </ssh>
+  </service>
+
+  <service id="ntp.add">
+    <ssh>
+      <cmd>ntp server {ip}[ minpoll {minpoll}][ maxpoll {maxpoll}][ {burst}][ {iburst}]</cmd>
+      <cmd>ntp enable</cmd>
+    </ssh>
+  </service>
+
+  <service id="ntp.delete">
+    <ssh>
+      <cmd>no ntp server {ip}</cmd>
+    </ssh>
+  </service>
+
+  <service id="vlan.add">
+    <ssh>
+      <cmd>vlan {vlan_id}</cmd>
+      <cmd>[name "{name}"]</cmd>
+      <cmd>exit</cmd>
+    </ssh>
+    <rest>
+      <request method="POST" path="/system/vlans">
+        <body>{"id": "{vlan_id}", "name?": "{name}"}</body>
+      </request>
+    </rest>
+  </service>
+
+  <service id="vlan.delete">
+    <ssh>
+      <cmd>no vlan {vlan_id}</cmd>
+    </ssh>
+    <rest>
+      <request method="DELETE" path="/system/vlans/{vlan_id}"/>
+    </rest>
+  </service>
+
+  <service id="snmp_community.add">
+    <ssh>
+      <cmd>snmp-server community {community}</cmd>
+      <cmd>access-level {access}</cmd>
+      <cmd>exit</cmd>
+    </ssh>
+  </service>
+
+  <service id="snmp_community.delete">
+    <ssh>
+      <cmd>no snmp-server community {community}</cmd>
+    </ssh>
+  </service>
+
+  <service id="config.backup">
+    <ssh>
+      <map param="protocol" from="sftp" to="!AOS-CX backup via SFTP needs a user name and is not supported yet, use tftp"/>
+      <cmd>copy running-config {protocol}://{server}/{filename} cli[ vrf {vrf}]</cmd>
+    </ssh>
+  </service>
+
+  <test name="vlan with name" service="vlan.add" protocol="ssh" firmware="FL.10.13.1000">
+    <input name="vlan_id">10</input>
+    <input name="name">Office</input>
+    <expect>vlan 10</expect>
+    <expect>name "Office"</expect>
+    <expect>exit</expect>
+  </test>
+  <test name="vlan via rest 10.13" service="vlan.add" protocol="rest" firmware="FL.10.13.1000">
+    <input name="vlan_id">10</input>
+    <input name="name">Office</input>
+    <expect-request method="POST" path="/rest/v10.09/system/vlans">{"id": 10, "name": "Office"}</expect-request>
+  </test>
+  <test name="vlan via rest 10.06" service="vlan.add" protocol="rest" firmware="PL.10.06.0110">
+    <input name="vlan_id">10</input>
+    <expect-request method="POST" path="/rest/v10.04/system/vlans">{"id": 10}</expect-request>
+  </test>
+  <test name="vlan delete via rest" service="vlan.delete" protocol="rest" firmware="FL.10.13.1000">
+    <input name="vlan_id">10</input>
+    <expect-request method="DELETE" path="/rest/v10.09/system/vlans/10"/>
+  </test>
+  <test name="dns in mgmt vrf" service="dns.add" protocol="ssh" firmware="FL.10.13.1000">
+    <input name="ip">192.0.2.53</input>
+    <input name="vrf">mgmt</input>
+    <expect>ip dns server-address 192.0.2.53 vrf mgmt</expect>
+  </test>
+  <test name="dns via rest is not available" service="dns.add" protocol="rest" firmware="FL.10.13.1000">
+    <input name="ip">192.0.2.53</input>
+    <expect-error>no REST implementation</expect-error>
+  </test>
+  <test name="ntp with iburst" service="ntp.add" protocol="ssh" firmware="FL.10.13.1000">
+    <input name="ip">192.0.2.123</input>
+    <input name="iburst">true</input>
+    <expect>ntp server 192.0.2.123 iburst</expect>
+    <expect>ntp enable</expect>
+  </test>
+  <test name="snmp read-only" service="snmp_community.add" protocol="ssh" firmware="FL.10.13.1000">
+    <input name="community">monitoring</input>
+    <expect>snmp-server community monitoring</expect>
+    <expect>access-level ro</expect>
+    <expect>exit</expect>
+  </test>
+  <test name="backup via tftp in mgmt vrf" service="config.backup" protocol="ssh" firmware="FL.10.13.1000">
+    <input name="server">192.0.2.10</input>
+    <input name="filename">sw01.cfg</input>
+    <input name="vrf">mgmt</input>
+    <expect>copy running-config tftp://192.0.2.10/sw01.cfg cli vrf mgmt</expect>
+  </test>
+</module>

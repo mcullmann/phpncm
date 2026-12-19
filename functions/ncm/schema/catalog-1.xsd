@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- phpIPAM NCM service catalog, schema version 1 -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns="urn:phpipam:ncm:catalog:1"
+           targetNamespace="urn:phpipam:ncm:catalog:1"
+           elementFormDefault="qualified">
+
+  <xs:include schemaLocation="common.xsd"/>
+
+  <xs:element name="catalog">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="service" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="param" type="paramType" minOccurs="0" maxOccurs="unbounded"/>
+            </xs:sequence>
+            <xs:attribute name="id" type="serviceId" use="required"/>
+            <xs:attribute name="label" type="xs:string" use="required"/>
+            <xs:attribute name="kind" default="config">
+              <xs:simpleType>
+                <xs:restriction base="xs:string">
+                  <xs:enumeration value="config"/>
+                  <xs:enumeration value="exec"/>
+                </xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+            <xs:attribute name="description" type="xs:string"/>
+          </xs:complexType>
+          <xs:unique name="uniqueParam">
+            <xs:selector xpath="*"/>
+            <xs:field xpath="@name"/>
+          </xs:unique>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="schema" type="xs:positiveInteger" use="required" fixed="1"/>
+    </xs:complexType>
+    <xs:unique name="uniqueService">
+      <xs:selector xpath="*"/>
+      <xs:field xpath="@id"/>
+    </xs:unique>
+  </xs:element>
+</xs:schema>

@@ -1,0 +1,243 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  HPE Aruba AOS-S (ArubaOS-Switch, formerly ProVision), e.g. 2530, 2540, 2930F/M, 3810, 5400R.
+  Ported from the phpNCM proof of concept (master thesis, 2022/23), where the SSH and REST
+  commands were tested on 2530 (YA firmware). Everything else is based on the vendor docs
+  and must be confirmed on hardware before <tested> entries are added.
+-->
+<module xmlns="urn:phpipam:ncm:module:2" schema="2" id="aruba-aos-s" name="HPE Aruba AOS-S">
+  <meta>
+    <vendor>HPE Aruba Networking</vendor>
+    <platform>AOS-S</platform>
+    <description>ArubaOS-Switch 16.x. Firmware prefixes e.g. YA/YB (2530), YC (2540), WC (2930F), KB (5400R, 3810).</description>
+    <author>phpNCM contributors</author>
+  </meta>
+
+  <identify>
+    <!-- hpEtherSwitch branch, used by all ProCurve/ProVision/AOS-S switches -->
+    <sysobjectid value="1.3.6.1.4.1.11.2.3.7.11."/>
+    <!-- "HP J9850A Switch 5406Rzl2, revision KB.16.10.0010, ROM KB.16.01.0008 (...)" -->
+    <sysdescr pattern="/revision [A-Z]{1,2}\.\d{2}\.\d{2}\.\d{4}/"/>
+    <firmware pattern="/revision ([A-Z]{1,2}\.\d{2}\.\d{2}\.\d{4})/"/>
+    <model pattern="/\b(J\d{4}[A-Z]|JL\d{3}[A-Z])\b/"/>
+    <feature name="poe" pattern="/PoE/i"/>
+  </identify>
+
+  <ssh>
+    <!-- "SW01# ", "SW01(config)# ", "SW01(vlan-10)# " -->
+    <prompt pattern="/^[^\s#>()]+(\([^)]*\))?[#>] ?$/m"/>
+    <pager pattern="/-- MORE --/" answer=" "/>
+    <login pattern="/Press any key to continue/" answer="\n"/>
+    <error pattern="/^\s*(Invalid|Ambiguous|Incomplete) input/m"/>
+    <error pattern="/^\s*(Error|Unable to|Value .* is not)/m"/>
+    <session-start>
+      <cmd>no page</cmd>
+    </session-start>
+    <config-enter>
+      <cmd>configure terminal</cmd>
+    </config-enter>
+    <config-exit>
+      <cmd>end</cmd>
+    </config-exit>
+    <save>
+      <cmd>write memory</cmd>
+    </save>
+    <logout>
+      <cmd expect="/log out \(y\/n\)/i" answer="y">logout</cmd>
+    </logout>
+  </ssh>
+
+  <rest>
+    <!-- REST API version depends on the firmware; v8 was tested on YA.16.10 in the thesis -->
+    <api when="version >= 16.10">v8</api>
+    <api when="version >= 16.01">v3</api>
+    <base>/rest/{api}</base>
+    <auth type="cookie">
+      <login method="POST" path="/login-sessions">
+        <body>{"userName": "{username}", "password": "{password}"}</body>
+      </login>
+      <!-- AOS-S allows only a few REST sessions at once: always log out -->
+      <logout method="DELETE" path="/login-sessions"/>
+    </auth>
+  </rest>
+
+  <service id="dns.add">
+    <param name="priority" type="int" min="1" max="4" default="1" required="true" label="Priority"/>
+    <ssh>
+      <cmd>ip dns server-address priority {priority} {ip}</cmd>
+    </ssh>
+    <rest>
+      <request method="PUT" path="/dns">
+        <body>{"dns_config_mode": "DCM_MANUAL", "server_{priority}": {"version": "IAV_IP_V4", "octets": "{ip}"}}</body>
+      </request>
+    </rest>
+  </service>
+
+  <service id="dns.delete">
+    <param name="priority" type="int" min="1" max="4" default="1" required="true" label="Priority"/>
+    <ssh>
+      <cmd>no ip dns server-address priority {priority} {ip}</cmd>
+    </ssh>
+  </service>
+
+  <service id="ntp.add">
+    <ssh>
+      <cmd>ntp server {ip}[ min-poll {minpoll}][ max-poll {maxpoll}][ {iburst}][ {burst}]</cmd>
+    </ssh>
+    <rest>
+      <request method="POST" path="/config/ntp/server/ip4addr">
+        <body>{"ip4addr": {"ip4addr_value": "{ip}", "ip4addr_reference": {"min-poll?": {"min-poll_value": "{minpoll}"}, "max-poll?": {"max-poll_value": "{maxpoll}"}, "burst?": "{burst}", "iburst?": "{iburst}"}}}</body>
+      </request>
+    </rest>
+  </service>
+
+  <service id="ntp.delete">
+    <ssh>
+      <cmd>no ntp server {ip}</cmd>
+    </ssh>
+    <rest>
+      <request method="DELETE" path="/config/ntp/server/ip4addr/{ip}"/>
+    </rest>
+  </service>
+
+  <service id="vlan.add">
+    <ssh>
+      <cmd>vlan {vlan_id}</cmd>
+      <cmd>[name "{name}"]</cmd>
+      <cmd>exit</cmd>
+    </ssh>
+    <rest>
+      <request method="POST" path="/vlans">
+        <body>{"vlan_id": "{vlan_id}", "name?": "{name}"}</body>
+      </request>
+    </rest>
+  </service>
+
+  <service id="vlan.delete">
+    <ssh>
+      <cmd>no vlan {vlan_id}</cmd>
+    </ssh>
+    <rest>
+      <request method="DELETE" path="/vlans/{vlan_id}"/>
+    </rest>
+  </service>
+
+  <service id="snmp_community.add">
+    <ssh>
+      <map param="access" from="ro" to="operator"/>
+      <map param="access" from="rw" to="manager unrestricted"/>
+      <cmd>snmp-server community "{community}" {access}</cmd>
+    </ssh>
+    <rest>
+      <map param="access" from="ro" to="UT_OPERATOR"/>
+      <map param="access" from="rw" to="UT_MANAGER"/>
+      <request method="POST" path="/snmp-server/communities">
+        <body>{"community_name": "{community}", "access_type": "{access}", "restricted": true}</body>
+      </request>
+    </rest>
+  </service>
+
+  <service id="snmp_community.delete">
+    <ssh>
+      <cmd>no snmp-server community "{community}"</cmd>
+    </ssh>
+    <rest>
+      <request method="DELETE" path="/snmp-server/communities/{community}"/>
+    </rest>
+  </service>
+
+  <service id="config.backup">
+    <ssh>
+      <map param="protocol" from="sftp" to="!AOS-S backup via SFTP needs a user name and is not supported yet, use tftp"/>
+      <cmd>copy running-config {protocol} {server} {filename}</cmd>
+    </ssh>
+  </service>
+
+  <!-- fixtures: checked in CI, show reviewers exactly what is sent -->
+  <test name="vlan with name" service="vlan.add" protocol="ssh" firmware="KB.16.10.0010">
+    <input name="vlan_id">10</input>
+    <input name="name">Office Floor 1</input>
+    <expect>vlan 10</expect>
+    <expect>name "Office Floor 1"</expect>
+    <expect>exit</expect>
+  </test>
+  <test name="vlan without name" service="vlan.add" protocol="ssh" firmware="KB.16.10.0010">
+    <input name="vlan_id">20</input>
+    <expect>vlan 20</expect>
+    <expect>exit</expect>
+  </test>
+  <test name="vlan name with line break is rejected" service="vlan.add" protocol="ssh" firmware="KB.16.10.0010">
+    <input name="vlan_id">10</input>
+    <input name="name">x&#10;username evil password plaintext evil</input>
+    <expect-error>control characters</expect-error>
+  </test>
+  <test name="vlan name with quote is rejected" service="vlan.add" protocol="ssh" firmware="KB.16.10.0010">
+    <input name="vlan_id">10</input>
+    <input name="name">x" evil</input>
+    <expect-error>quotes</expect-error>
+  </test>
+  <test name="vlan via rest v8" service="vlan.add" protocol="rest" firmware="YA.16.10.0003">
+    <input name="vlan_id">10</input>
+    <input name="name">Office</input>
+    <expect-request method="POST" path="/rest/v8/vlans">{"vlan_id": 10, "name": "Office"}</expect-request>
+  </test>
+  <test name="vlan via rest v3 on older firmware" service="vlan.add" protocol="rest" firmware="KB.16.02.0012">
+    <input name="vlan_id">10</input>
+    <expect-request method="POST" path="/rest/v3/vlans">{"vlan_id": 10}</expect-request>
+  </test>
+  <test name="vlan delete via rest" service="vlan.delete" protocol="rest" firmware="KB.16.10.0010">
+    <input name="vlan_id">10</input>
+    <expect-request method="DELETE" path="/rest/v8/vlans/10"/>
+  </test>
+  <test name="dns with default priority" service="dns.add" protocol="ssh" firmware="KB.16.10.0010">
+    <input name="ip">192.0.2.53</input>
+    <expect>ip dns server-address priority 1 192.0.2.53</expect>
+  </test>
+  <test name="dns via rest" service="dns.add" protocol="rest" firmware="KB.16.10.0010">
+    <input name="ip">192.0.2.53</input>
+    <input name="priority">2</input>
+    <expect-request method="PUT" path="/rest/v8/dns">{"dns_config_mode": "DCM_MANUAL", "server_2": {"version": "IAV_IP_V4", "octets": "192.0.2.53"}}</expect-request>
+  </test>
+  <test name="ntp full" service="ntp.add" protocol="ssh" firmware="KB.16.10.0010">
+    <input name="ip">192.0.2.123</input>
+    <input name="minpoll">6</input>
+    <input name="maxpoll">10</input>
+    <input name="iburst">true</input>
+    <expect>ntp server 192.0.2.123 min-poll 6 max-poll 10 iburst</expect>
+  </test>
+  <test name="ntp minimal" service="ntp.add" protocol="ssh" firmware="KB.16.10.0010">
+    <input name="ip">192.0.2.123</input>
+    <input name="iburst">false</input>
+    <expect>ntp server 192.0.2.123</expect>
+  </test>
+  <test name="ntp via rest" service="ntp.add" protocol="rest" firmware="KB.16.10.0010">
+    <input name="ip">192.0.2.123</input>
+    <input name="minpoll">6</input>
+    <input name="iburst">true</input>
+    <expect-request method="POST" path="/rest/v8/config/ntp/server/ip4addr">{"ip4addr": {"ip4addr_value": "192.0.2.123", "ip4addr_reference": {"min-poll": {"min-poll_value": 6}, "iburst": true}}}</expect-request>
+  </test>
+  <test name="snmp read-write" service="snmp_community.add" protocol="ssh" firmware="KB.16.10.0010">
+    <input name="community">monitoring</input>
+    <input name="access">rw</input>
+    <expect>snmp-server community "monitoring" manager unrestricted</expect>
+  </test>
+  <test name="snmp read-only via rest" service="snmp_community.add" protocol="rest" firmware="KB.16.10.0010">
+    <input name="community">monitoring</input>
+    <expect-request method="POST" path="/rest/v8/snmp-server/communities">{"community_name": "monitoring", "access_type": "UT_OPERATOR", "restricted": true}</expect-request>
+  </test>
+  <test name="backup via tftp" service="config.backup" protocol="ssh" firmware="KB.16.10.0010">
+    <input name="server">192.0.2.10</input>
+    <input name="filename">sw01.cfg</input>
+    <expect>copy running-config tftp 192.0.2.10 sw01.cfg</expect>
+  </test>
+  <test name="backup via sftp is not supported" service="config.backup" protocol="ssh" firmware="KB.16.10.0010">
+    <input name="protocol">sftp</input>
+    <input name="server">192.0.2.10</input>
+    <input name="filename">sw01.cfg</input>
+    <expect-error>not supported</expect-error>
+  </test>
+  <test name="rest needs 16.01 or later" service="vlan.add" protocol="rest" firmware="K.15.18.0013">
+    <input name="vlan_id">10</input>
+    <expect-error>no REST API version</expect-error>
+  </test>
+</module>
