@@ -102,6 +102,21 @@ The password is never sent back to the browser and never returned by the API
 (the API shows `ncm_secret_set` instead and refuses writes to `ncm_secret`).
 Additional module directories: `$ncm['module_dirs'] = ['/etc/phpipam/ncm-modules'];` in `config.php`.
 
+## Test stack (Docker)
+
+`functions/ncm/docker/` builds phpIPAM with NCM from this checkout plus MariaDB, for testing only:
+
+```sh
+cd functions/ncm/docker
+echo "NCM_SECRET_KEY=$(head -c 32 /dev/urandom | base64)" > .env
+echo "DB_PASSWORD=$(head -c 18 /dev/urandom | base64)" >> .env
+chmod 600 .env
+docker compose up -d --build        # again after every git pull
+```
+
+The UI listens on `127.0.0.1:8081` (login `admin` / `ipamadmin`, change it at first login).
+Keep `.env`: the NCM key in it decrypts the stored device passwords.
+
 ## Command line
 
 ```

@@ -1,0 +1,51 @@
+# Test stack: phpIPAM with NCM from this repository + MariaDB.
+#
+#   cd functions/ncm/docker
+#   echo "NCM_SECRET_KEY=$(head -c 32 /dev/urandom | base64)" > .env
+#   echo "DB_PASSWORD=$(head -c 18 /dev/urandom | base64)" >> .env
+#   docker compose up -d --build
+#
+# Web UI on port 8081 (127.0.0.1 only), login admin / ipamadmin (change it at first login).
+# Rebuild after "git pull":  docker compose up -d --build
+name: phpncm
+
+services:
+  web:
+    build:
+      context: ../../..
+      dockerfile: functions/ncm/docker/Dockerfile
+    ports:
+      - "127.0.0.1:8081:80"
+    environment:
+      TZ: Europe/Berlin
+      IPAM_DATABASE_HOST: db
+      IPAM_DATABASE_USER: phpipam
+      IPAM_DATABASE_PASS: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+      IPAM_DATABASE_NAME: phpipam
+      IPAM_DATABASE_WEBHOST: "%"
+      IPAM_DISABLE_INSTALLER: "true"
+      NCM_SECRET_KEY: ${NCM_SECRET_KEY:?set NCM_SECRET_KEY in .env}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  db:
+    image: mariadb:11
+    environment:
+      MARIADB_DATABASE: phpipam
+      MARIADB_USER: phpipam
+      MARIADB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+      MARIADB_RANDOM_ROOT_PASSWORD: "yes"
+    volumes:
+      - db:/var/lib/mysql
+      # empty database: create the phpIPAM schema on first start
+      - ../../../db/SCHEMA.sql:/docker-entrypoint-initdb.d/10-schema.sql:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+volumes:
+  db:

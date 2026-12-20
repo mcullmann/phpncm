@@ -21,3 +21,6 @@ vendor
 
 # NCM secret key for device passwords
 ncm.key
+
+# NCM test stack secrets
+functions/ncm/docker/.env

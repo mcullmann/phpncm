@@ -1,0 +1,5 @@
+.git
+config.php
+ncm.key
+.env
+functions/ncm/docker/.env
