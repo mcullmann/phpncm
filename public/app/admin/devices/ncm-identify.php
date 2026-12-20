@@ -62,6 +62,21 @@ try {
         print "<tr><td colspan='2'>";
         $Result->show('success', _('Device identified and saved'), false);
         print '</td></tr>';
+
+        // hand the device to configured exporters (e.g. monitoring)
+        try {
+            $exports = $NCM->export_device($Database->getObject('devices', $device->id));
+        } catch (Throwable $e) {
+            $exports = [];
+            print "<tr><td colspan='2'>";
+            $Result->show('danger', _('Export configuration invalid').': '.escape_input($e->getMessage()), false);
+            print '</td></tr>';
+        }
+        foreach ($exports as $name => $res) {
+            print '<tr><th>'._('Export').' '.escape_input($name).'</th><td>';
+            print "<span class='text-".($res->ok() ? 'success' : 'danger')."'>".escape_input($res->status).'</span> '.escape_input($res->message);
+            print '</td></tr>';
+        }
     }
     print '</table>';
 } catch (Throwable $e) {

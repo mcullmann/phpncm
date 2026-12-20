@@ -55,6 +55,8 @@ why problems can be analysed without access to the hardware.
 
 ## Writing a module
 
+Full guide: [docs/writing-modules.md](docs/writing-modules.md) (also exporters such as PRTG).
+
 Command templates use the bracket notation of vendor documentation:
 
 ```xml

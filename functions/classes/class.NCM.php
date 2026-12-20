@@ -170,6 +170,47 @@ class NCM extends Common_functions
     }
 
     /**
+     * Exporters configured in $ncm['exporters'] of config.php.
+     *
+     * @return array<string, \PhpIpam\Ncm\Export\Exporter>
+     */
+    public function exporters()
+    {
+        $conf = Config::ValueOf('ncm', []);
+        $list = is_array($conf) && isset($conf['exporters']) && is_array($conf['exporters']) ? $conf['exporters'] : [];
+
+        return \PhpIpam\Ncm\Export\ExporterFactory::fromConfig($list);
+    }
+
+    /**
+     * Hands an identified device to all configured exporters.
+     *
+     * @param  object  $device  devices row (fetched after identification)
+     * @return array<string, \PhpIpam\Ncm\Export\ExportResult> exporter name => result
+     */
+    public function export_device($device)
+    {
+        $out = [];
+        $data = new \PhpIpam\Ncm\Export\ExportDevice(
+            hostname: unescape_input($device->hostname),
+            ip: unescape_input($device->ip_addr),
+            moduleId: unescape_input($device->ncm_module),
+            model: is_blank($device->ncm_model) ? null : unescape_input($device->ncm_model),
+            firmware: is_blank($device->ncm_firmware) ? null : unescape_input($device->ncm_firmware),
+            description: is_blank($device->description) ? null : unescape_input($device->description),
+        );
+        foreach ($this->exporters() as $exporter) {
+            try {
+                $out[$exporter->name()] = $exporter->export($data);
+            } catch (Throwable $e) {
+                $out[$exporter->name()] = new \PhpIpam\Ncm\Export\ExportResult(\PhpIpam\Ncm\Export\ExportResult::FAILED, $e->getMessage());
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * Services for the configuration page, id => label.
      *
      * @return array<string, string>
@@ -292,6 +333,15 @@ class NCM extends Common_functions
                 $device = $this->Database->getObject('devices', $row->device_id);
                 if (! is_object($device)) {
                     throw new Exception(_('Device was deleted'));
+                }
+                // firmware may have changed since the last identification: read it live if SNMP is set up
+                if (in_array($device->snmp_version, ['1', '2', '3'])) {
+                    try {
+                        $this->identify($device);
+                        $device = $this->Database->getObject('devices', $row->device_id);
+                    } catch (Throwable $e) {
+                        // keep the stored firmware
+                    }
                 }
                 // plan again with the device data of now
                 $p = $this->plan_device($device, $run->service, $input);
