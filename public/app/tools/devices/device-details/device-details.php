@@ -94,6 +94,15 @@ if ($GET->subnetId != 0 && count($device) > 0) {
             $links[] = ['type' => 'header', 'text' => _('SNMP')];
             $links[] = ['type' => 'link', 'text' => _('Manage SNMP'), 'href' => '', 'class' => 'open_popup', 'dataparams' => "  data-script='app/admin/devices/edit-snmp.php' data-class='500' data-action='delete' data-switchId='$device[id]'", 'icon' => 'cogs'];
         }
+        if (NCM::enabled($User->settings)) {
+            $links[] = ['type' => 'header', 'text' => _('NCM')];
+            if ($User->is_admin(false)) {
+                $links[] = ['type' => 'link', 'text' => _('Manage NCM'), 'href' => '', 'class' => 'open_popup', 'dataparams' => "  data-script='app/admin/devices/edit-ncm.php' data-class='500' data-switchId='$device[id]'", 'icon' => 'key'];
+            }
+            if ($User->settings->enableSNMP == '1') {
+                $links[] = ['type' => 'link', 'text' => _('Identify device'), 'href' => '', 'class' => 'open_popup', 'dataparams' => "  data-script='app/admin/devices/ncm-identify.php' data-class='500' data-switchId='$device[id]' data-csrf_cookie='".$User->Crypto->csrf_session_token()."'", 'icon' => 'search'];
+            }
+        }
         // print links
         print $User->print_actions($User->user->compress_actions, $links, true, true);
         print ' </td>';
@@ -193,6 +202,10 @@ if ($GET->subnetId != 0 && count($device) > 0) {
             print " <td>$device[snmp_v3_ctx_engine_id]</td>";
             print '</tr>';
         }
+    }
+
+    if (NCM::enabled($User->settings)) {
+        include __DIR__.'/device-details-ncm.php';
     }
 
     // title

@@ -556,6 +556,25 @@ class phpipamSNMP extends Common_functions
     }
 
     /**
+     * Fetches the two standard values used to identify a device for NCM:
+     * SNMPv2-MIB::sysObjectID.0 and sysDescr.0. Values are raw (not HTML escaped).
+     *
+     * @return array{sysObjectID: string, sysDescr: string}
+     */
+    public function get_identity()
+    {
+        $this->connection_open();
+
+        // strip "TYPE: " prefix and quotes; sysDescr may span several lines
+        $value = static fn ($raw): string => trim((string) preg_replace('/^[A-Za-z0-9-]+:\s*/', '', trim((string) $raw)), " \t\n\r\0\x0B\"");
+
+        return [
+            'sysObjectID' => ltrim($value($this->snmp_get('SNMPv2-MIB::sysObjectID', '0')), '.'),
+            'sysDescr' => $value($this->snmp_get('SNMPv2-MIB::sysDescr', '0')),
+        ];
+    }
+
+    /**
      * Fetch ARP table from device.
      *
      * @return void

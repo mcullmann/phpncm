@@ -220,6 +220,7 @@ CREATE TABLE `settings` (
   `subnetView` TINYINT  NOT NULL  DEFAULT '0',
   `enableCircuits` TINYINT(1)  NULL  DEFAULT '1',
   `enableRouting` TINYINT(1)  NULL  DEFAULT '0',
+  `enableNCM` TINYINT(1)  NOT NULL  DEFAULT '0',
   `permissionPropagate` TINYINT(1)  NULL  DEFAULT '1',
   `passwordPolicy` VARCHAR(1024)  NULL  DEFAULT '{\"minLength\":8,\"maxLength\":0,\"minNumbers\":0,\"minLetters\":0,\"minLowerCase\":0,\"minUpperCase\":0,\"minSymbols\":0,\"maxSymbols\":0,\"allowedSymbols\":\"#,_,-,!,[,],=,~\"}', /* __no_html_escape__ */
   `2fa_provider` ENUM('none','Google_Authenticator') NULL DEFAULT 'none',
@@ -340,6 +341,17 @@ CREATE TABLE `devices` (
   `rack_size` int(11) unsigned DEFAULT NULL,
   `rack_deep` int(1) NOT NULL DEFAULT 0,
   `location` int(11) unsigned DEFAULT NULL,
+  `ncm_module` varchar(64) DEFAULT NULL,
+  `ncm_firmware` varchar(64) DEFAULT NULL,
+  `ncm_model` varchar(64) DEFAULT NULL,
+  `ncm_features` varchar(255) DEFAULT NULL,
+  `ncm_protocol` set('ssh','rest') NOT NULL DEFAULT 'ssh',
+  `ncm_username` varchar(128) DEFAULT NULL, /* __no_html_escape__ */
+  `ncm_secret` text DEFAULT NULL, /* __no_html_escape__ */
+  `ncm_ssh_port` mediumint(5) unsigned DEFAULT NULL,
+  `ncm_rest_port` mediumint(5) unsigned DEFAULT NULL,
+  `ncm_verify_tls` tinyint(1) NOT NULL DEFAULT '1',
+  `ncm_identified` datetime DEFAULT NULL,
   `editDate` timestamp NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `hostname` (`hostname`),
@@ -1099,8 +1111,49 @@ CREATE TABLE `nominatim_cache` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 
+# Dump of table ncm_runs
+# ------------------------------------------------------------
+DROP TABLE IF EXISTS `ncm_runs`;
+
+CREATE TABLE `ncm_runs` (
+  `id` int(11) unsigned NOT NULL AUTO_INCREMENT,
+  `service` varchar(64) NOT NULL,
+  `input` text DEFAULT NULL, /* __no_html_escape__ */
+  `user_id` int(11) unsigned DEFAULT NULL,
+  `status` set('queued','running','done','failed') NOT NULL DEFAULT 'queued',
+  `created` datetime NOT NULL DEFAULT current_timestamp(),
+  `finished` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `created` (`created`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
+# Dump of table ncm_run_devices
+# ------------------------------------------------------------
+DROP TABLE IF EXISTS `ncm_run_devices`;
+
+CREATE TABLE `ncm_run_devices` (
+  `id` int(11) unsigned NOT NULL AUTO_INCREMENT,
+  `run_id` int(11) unsigned NOT NULL,
+  `device_id` int(11) unsigned NOT NULL,
+  `protocol` set('ssh','rest') NOT NULL DEFAULT 'ssh',
+  `status` set('queued','running','ok','failed','skipped') NOT NULL DEFAULT 'queued',
+  `plan` mediumtext DEFAULT NULL, /* __no_html_escape__ */
+  `error` text DEFAULT NULL, /* __no_html_escape__ */
+  `output` mediumtext DEFAULT NULL, /* __no_html_escape__ */
+  `transcript` mediumtext DEFAULT NULL, /* __no_html_escape__ */
+  `saved` tinyint(1) NOT NULL DEFAULT '0',
+  `started` datetime DEFAULT NULL,
+  `finished` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `run_id` (`run_id`),
+  KEY `device_id` (`device_id`),
+  CONSTRAINT `ncm_run_devices_run` FOREIGN KEY (`run_id`) REFERENCES `ncm_runs` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
 # Dump of table -- for autofix comment, leave as it is
 # ------------------------------------------------------------
 
 UPDATE `settings` SET `version` = "2.0";
-UPDATE `settings` SET `dbversion` = 48;
+UPDATE `settings` SET `dbversion` = 49;

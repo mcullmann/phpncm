@@ -33,6 +33,27 @@ class Devices_controller extends Common_api_functions
 
         // set valid keys
         $this->set_valid_keys('devices');
+        // the encrypted NCM password is managed in the web UI only
+        $this->valid_keys = array_values(array_diff($this->valid_keys, ['ncm_secret']));
+    }
+
+    /**
+     * Removes the encrypted NCM password from device results.
+     *
+     * @param  mixed  $result
+     * @return mixed
+     */
+    private function hide_ncm_secret($result)
+    {
+        if (is_array($result)) {
+            return array_map(fn ($r) => $this->hide_ncm_secret($r), $result);
+        }
+        if (is_object($result) && property_exists($result, 'ncm_secret')) {
+            $result->ncm_secret_set = ! is_blank($result->ncm_secret);
+            unset($result->ncm_secret);
+        }
+
+        return $result;
     }
 
     /**
@@ -86,7 +107,7 @@ class Devices_controller extends Common_api_functions
                 return $this->Response->throw_exception(404, 'No devices configured');
             }
 
-            return ['code' => 200, 'data' => $this->prepare_result($result, 'devices', true, false)];
+            return ['code' => 200, 'data' => $this->prepare_result($this->hide_ncm_secret($result), 'devices', true, false)];
         }
 
         // search for devices
@@ -125,7 +146,7 @@ class Devices_controller extends Common_api_functions
                     return $this->Response->throw_exception(404, 'No devices found');
                 }
 
-                return ['code' => 200, 'data' => $this->prepare_result($result, 'devices', true, false)];
+                return ['code' => 200, 'data' => $this->prepare_result($this->hide_ncm_secret($result), 'devices', true, false)];
             }
 
             $this->Response->throw_exception(400, 'No search term given');
@@ -162,7 +183,7 @@ class Devices_controller extends Common_api_functions
                 return $this->Response->throw_exception(404, 'No '.$this->_params->id2.' found');
             }
 
-            return ['code' => 200, 'data' => $this->prepare_result($result, 'devices', true, false)];
+            return ['code' => 200, 'data' => $this->prepare_result($this->hide_ncm_secret($result), 'devices', true, false)];
         }
     }
 

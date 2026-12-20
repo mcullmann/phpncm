@@ -537,6 +537,20 @@ if ($settings['rackImageFormat'] == 'svg') {
 </tr>
 
 
+<!-- NCM -->
+<tr>
+    <td class="title"><?php print _('Network configuration (NCM)'); ?></td>
+    <td>
+        <input type="checkbox" class="input-switch" value="1" name="enableNCM" <?php if (($settings['enableNCM'] ?? 0) == 1) {
+            print 'checked';
+        } ?>>
+    </td>
+    <td class="info2">
+        <?php print _('Enable or disable network configuration management (push services to devices via SSH or REST)'); ?>
+    </td>
+</tr>
+
+
 <!-- Link fields -->
 <tr>
     <td class="title"><?php print _('Link addresses'); ?></td>

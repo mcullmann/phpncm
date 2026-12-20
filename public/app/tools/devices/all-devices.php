@@ -193,6 +193,10 @@ if ($devices !== false) {
                 $links[] = ['type' => 'header', 'text' => _('SNMP')];
                 $links[] = ['type' => 'link', 'text' => _('Manage SNMP'), 'href' => '', 'class' => 'open_popup', 'dataparams' => "  data-script='app/admin/devices/edit-snmp.php' data-class='500' data-action='edit' data-switchId='$device[id]'", 'icon' => 'cogs'];
             }
+            if (NCM::enabled($User->settings) && $User->is_admin(false)) {
+                $links[] = ['type' => 'header', 'text' => _('NCM')];
+                $links[] = ['type' => 'link', 'text' => _('Manage NCM'), 'href' => '', 'class' => 'open_popup', 'dataparams' => "  data-script='app/admin/devices/edit-ncm.php' data-class='500' data-switchId='$device[id]'", 'icon' => 'key'];
+            }
             // print links
             print $User->print_actions($User->user->compress_actions, $links);
             print '</td>';

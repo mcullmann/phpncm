@@ -2200,6 +2200,10 @@ $(document).on("click", "#editSwitchsubmit", function() {
 $(document).on("click", "#editSwitchSNMPsubmit", function() {
     submit_popup_data (".switchSNMPManagementEditResult", "app/admin/devices/edit-snmp-result.php", $('form#switchSNMPManagementEdit').serialize());
 });
+//ncm login / module
+$(document).on("click", "#editSwitchNCMsubmit", function() {
+    submit_popup_data (".switchNCMEditResult", "app/admin/devices/edit-ncm-result.php", $('form#switchNCMEdit').serialize());
+});
 //snmp test
 $(document).on("click", "#test-snmp", function() {
     open_popup ("700", "app/admin/devices/edit-snmp-test.php", $('form#switchSNMPManagementEdit').serialize(), true);   return false;

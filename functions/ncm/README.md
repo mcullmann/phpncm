@@ -73,6 +73,26 @@ Every module ships `<test>` cases (input → exact commands or requests). They r
 reviewer can check a module without owning the hardware. Add `<tested>` entries under `<meta>`
 only after running it on a real device.
 
+## Use in phpIPAM
+
+1. Administration > Settings: switch on **Network configuration (NCM)** (and SNMP for automatic identification).
+2. Device page > actions > **Identify device**: reads `sysObjectID.0` and `sysDescr.0` with the device's SNMP settings and stores module, firmware, model and features.
+3. Device page > actions > **Manage NCM** (admins only): module, protocol (SSH or REST), username, password, ports, TLS check.
+
+Device passwords are encrypted with libsodium (`secretbox`). The key is read from the
+environment variable `NCM_SECRET_KEY` (32 bytes, base64) or from the file `ncm.key` next to
+`config.php` (other path: `$ncm['key_file']` in `config.php`). If the file is missing phpIPAM
+creates it with mode 0600; otherwise create it yourself:
+
+```sh
+head -c 32 /dev/urandom | base64 > ncm.key && chmod 600 ncm.key && chown www-data ncm.key
+```
+
+Back up this key together with the database: without it stored passwords cannot be decrypted.
+The password is never sent back to the browser and never returned by the API
+(the API shows `ncm_secret_set` instead and refuses writes to `ncm_secret`).
+Additional module directories: `$ncm['module_dirs'] = ['/etc/phpipam/ncm-modules'];` in `config.php`.
+
 ## Command line
 
 ```
