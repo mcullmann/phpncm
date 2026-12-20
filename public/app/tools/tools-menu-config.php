@@ -49,6 +49,7 @@ $tools_menu_items = [
     'duplicates' => _('duplicates'),
     'routing' => _('routing'),
     'vaults' => _('vaults'),
+    'ncm' => _('ncm'),
 ];
 
 // custom
@@ -162,6 +163,10 @@ if ($User->settings->enableCircuits == 1 && $User->get_module_permissions('circu
 
 if ($User->settings->enableLocations == 1 && $User->get_module_permissions('locations') >= User::ACCESS_R) {
     $tools_menu[_('Devices')][] = ['show' => true, 'icon' => 'fa-map',         'href' => 'locations',                   'name' => _('Locations'),            'description' => _('Locations')];
+}
+
+if (NCM::enabled($User->settings) && $User->is_admin(false)) {
+    $tools_menu[_('Devices')][] = ['show' => true, 'icon' => 'fa-terminal',    'href' => 'ncm',                         'name' => _('Network configuration'), 'description' => _('Push services like VLAN, NTP or DNS to switches')];
 }
 
 // user menu

@@ -170,6 +170,169 @@ class NCM extends Common_functions
     }
 
     /**
+     * Services for the configuration page, id => label.
+     *
+     * @return array<string, string>
+     */
+    public function service_options()
+    {
+        $out = [];
+        foreach ($this->engine()->catalog->all() as $service) {
+            $out[$service->id] = $service->label;
+        }
+
+        return $out;
+    }
+
+    /**
+     * Devices that have a module set, ordered by hostname.
+     *
+     * @return array<int, object>
+     */
+    public function fetch_ncm_devices()
+    {
+        $devices = $this->Database->getObjectsQuery('devices', "SELECT * FROM `devices` WHERE `ncm_module` IS NOT NULL AND `ncm_module` <> '' ORDER BY `hostname`");
+
+        return is_array($devices) ? $devices : [];
+    }
+
+    /**
+     * Builds the plan for one device without touching the network.
+     * Uses the device's preferred protocol, else the other one if only that supports the service.
+     *
+     * @param  object  $device
+     * @param  string  $service
+     * @param  array<string, mixed>  $input
+     * @return array{status: string, protocol: ?string, plan: ?\PhpIpam\Ncm\Plan\Plan, error: ?string}
+     */
+    public function plan_device($device, $service, array $input)
+    {
+        try {
+            if (! $this->engine()->modules->has(unescape_input($device->ncm_module))) {
+                throw new Exception(_('Unknown module').' '.unescape_input($device->ncm_module));
+            }
+            $context = $this->device_context($device);
+            $protocols = $this->engine()->protocolsFor($context, $service);
+            if ($protocols === []) {
+                return ['status' => 'skipped', 'protocol' => null, 'plan' => null, 'error' => _('Service not supported by this device or firmware')];
+            }
+            $protocol = in_array($device->ncm_protocol, $protocols, true) ? $device->ncm_protocol : $protocols[0];
+            $plan = $this->engine()->plan($context, $service, $input, $protocol);
+            if (is_blank($device->ncm_username) || is_blank($device->ncm_secret)) {
+                return ['status' => 'skipped', 'protocol' => $protocol, 'plan' => $plan, 'error' => _('No NCM login stored for this device')];
+            }
+
+            return ['status' => 'queued', 'protocol' => $protocol, 'plan' => $plan, 'error' => null];
+        } catch (\PhpIpam\Ncm\Validation\ValidationException $e) {
+            return ['status' => 'invalid', 'protocol' => null, 'plan' => null, 'error' => $e->getMessage()];
+        } catch (Throwable $e) {
+            return ['status' => 'skipped', 'protocol' => null, 'plan' => null, 'error' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Stores a run with one row per device. Devices that cannot run are stored as skipped.
+     *
+     * @param  string  $service
+     * @param  array<string, mixed>  $input
+     * @param  array<int, object>  $devices
+     * @param  int  $user_id
+     * @return int run id
+     */
+    public function create_run($service, array $input, array $devices, $user_id)
+    {
+        $this->Database->insertObject('ncm_runs', [
+            'service' => $service,
+            'input' => json_encode($input, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            'user_id' => $user_id,
+            'status' => 'queued',
+        ]);
+        $run_id = (int) $this->Database->lastInsertId();
+
+        foreach ($devices as $device) {
+            $p = $this->plan_device($device, $service, $input);
+            $this->Database->insertObject('ncm_run_devices', [
+                'run_id' => $run_id,
+                'device_id' => $device->id,
+                'protocol' => $p['protocol'] ?? 'ssh',
+                'status' => $p['status'] === 'queued' ? 'queued' : 'skipped',
+                'plan' => $p['plan']?->toText(),
+                'error' => $p['error'],
+            ]);
+        }
+
+        return $run_id;
+    }
+
+    /**
+     * Runs all queued devices of a run, one after the other. Safe to call twice:
+     * only the caller that switches the run from queued to running does the work.
+     *
+     * @param  int  $run_id
+     * @param  \PhpIpam\Ncm\Transport\Runner|null  $runner
+     * @return bool false if the run was not queued
+     */
+    public function process_run($run_id, $runner = null)
+    {
+        $claimed = 0;
+        $this->Database->runQuery("UPDATE `ncm_runs` SET `status` = 'running' WHERE `id` = ? AND `status` = 'queued'", [$run_id], $claimed);
+        if ($claimed !== 1) {
+            return false;
+        }
+        $run = $this->Database->getObject('ncm_runs', $run_id);
+        $input = json_decode((string) $run->input, true) ?: [];
+        $runner ??= new \PhpIpam\Ncm\Transport\Runner;
+        $failed = false;
+
+        $rows = $this->Database->getObjectsQuery('ncm_run_devices', "SELECT * FROM `ncm_run_devices` WHERE `run_id` = ? AND `status` = 'queued' ORDER BY `id`", [$run_id]);
+        foreach (is_array($rows) ? $rows : [] as $row) {
+            $this->Database->updateObject('ncm_run_devices', ['id' => $row->id, 'status' => 'running', 'started' => date('Y-m-d H:i:s')]);
+            $values = ['id' => $row->id];
+            try {
+                $device = $this->Database->getObject('devices', $row->device_id);
+                if (! is_object($device)) {
+                    throw new Exception(_('Device was deleted'));
+                }
+                // plan again with the device data of now
+                $p = $this->plan_device($device, $run->service, $input);
+                if ($p['status'] !== 'queued') {
+                    throw new Exception($p['error'] ?? _('Device cannot run this service'));
+                }
+                $result = $runner->run($p['plan'], $this->credentials($device, $p['protocol']));
+                $values += [
+                    'protocol' => $p['protocol'],
+                    'plan' => $p['plan']->toText(),
+                    'status' => $result->ok ? 'ok' : 'failed',
+                    'error' => $result->error,
+                    'output' => $result->serviceOutput(),
+                    'transcript' => $result->transcript->toText(),
+                    'saved' => $result->saved ? 1 : 0,
+                ];
+            } catch (Throwable $e) {
+                $values += ['status' => 'failed', 'error' => $e->getMessage()];
+            }
+            $failed = $failed || $values['status'] === 'failed';
+            $values['finished'] = date('Y-m-d H:i:s');
+            $this->Database->updateObject('ncm_run_devices', $values);
+        }
+
+        $this->Database->updateObject('ncm_runs', ['id' => $run_id, 'status' => $failed ? 'failed' : 'done', 'finished' => date('Y-m-d H:i:s')]);
+
+        return true;
+    }
+
+    /**
+     * @param  int  $run_id
+     * @return array<int, object>
+     */
+    public function fetch_run_devices($run_id)
+    {
+        $rows = $this->Database->getObjectsQuery('ncm_run_devices', 'SELECT r.*, d.hostname, d.ip_addr FROM `ncm_run_devices` r LEFT JOIN `devices` d ON d.id = r.device_id WHERE r.run_id = ? ORDER BY r.id', [$run_id]);
+
+        return is_array($rows) ? $rows : [];
+    }
+
+    /**
      * Encrypts a device password for the ncm_secret column.
      *
      * @param  string  $plain

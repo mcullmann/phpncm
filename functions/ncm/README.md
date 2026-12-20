@@ -79,6 +79,13 @@ only after running it on a real device.
 2. Device page > actions > **Identify device**: reads `sysObjectID.0` and `sysDescr.0` with the device's SNMP settings and stores module, firmware, model and features.
 3. Device page > actions > **Manage NCM** (admins only): module, protocol (SSH or REST), username, password, ports, TLS check.
 
+4. Tools > **Network configuration** (admins only): pick a service and devices, fill in the
+   parameters, check the **preview** (exact commands or REST requests per device), confirm and run.
+   Devices run one after the other; each device gets its status, output, the commands sent and a
+   downloadable debug log (passwords redacted). Every run is written to the phpIPAM log.
+   A run is started by the result page. If the browser is closed right after "Run",
+   `php functions/scripts/ncm_worker.php` (e.g. from cron every minute) picks it up.
+
 Device passwords are encrypted with libsodium (`secretbox`). The key is read from the
 environment variable `NCM_SECRET_KEY` (32 bytes, base64) or from the file `ncm.key` next to
 `config.php` (other path: `$ncm['key_file']` in `config.php`). If the file is missing phpIPAM
